@@ -14,7 +14,7 @@ Use `agy_run` and `agy_status` when you want to delegate a specialized or bounde
 
 ## Role Patterns with `agy_run`
 
-Pass `workdir` (absolute path), `mode` (`"plan"` read-only by default, or `"accept-edits"`), and optional `role`:
+Pass `workdir` (absolute path, within `allowed_roots` if configured), `mode` (`"plan"` read-only by default, or `"accept-edits"`), and optional `role`:
 
 - **PR / Code Reviewer**: `mode="plan"`, `role="reviewer"` (uses Antigravity's `pr-review` skill contract with `path:line` grounding and `[CRITICAL]`/`[WARNING]`/`[NIT]` severity).
 - **Planner / Architect**: `mode="plan"`, `role="planner"`.

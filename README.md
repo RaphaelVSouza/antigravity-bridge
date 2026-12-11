@@ -1,22 +1,60 @@
 # antigravity-bridge
 
-A general-purpose Hermes Agent plugin that bridges Hermes to the official Google Antigravity CLI (`agy.exe`) as a role-guided, sandboxed sub-agent — without replacing `delegation.backend` (works alongside `advanced-delegation`).
+A general-purpose [Hermes Agent](https://github.com/NousResearch/hermes-agent) plugin that bridges Hermes to the official Google Antigravity CLI (`agy` / `agy.exe`) as a role-guided, sandboxed sub-agent — without replacing `delegation.backend` (works alongside `advanced-delegation`).
 
-## Features
+## Why `antigravity-bridge`?
 
-- **`agy_run`**: Invokes `agy -p --mode <plan|accept-edits> --sandbox --print-timeout <N>s` via `asyncio.create_subprocess_exec`, passing prompts via `stdin` (capped at `200,000` chars) to avoid Windows command-line length limits (`WinError 206`). Kills process trees on timeout or async cancellation.
-- **`role` guidance**: Pass `role` (`reviewer`, `planner`, `auditor`, `coder`, or custom single-line role) so Hermes's parent orchestrator can use one clean tool for reviews, planning, audits, or bounded edits.
-- **`agy_status`**: Checks `agy.exe` path resolution, CLI version, and installed Antigravity plugins concurrently.
-- **Windows-safe**: Requires absolute `.exe` paths on Windows (rejects `.cmd`/`.bat`/relative `PATH` entries), sets `CREATE_NO_WINDOW`, canonicalizes `workdir` with optional `allowed_roots`, and rejects leading `-` CLI flag injection on `model`/`conversation_id`.
+- **Coexists with `advanced-delegation`**: Keeps Hermes's native `delegate_task` backend intact while adding `agy_run` and `agy_status` as dedicated tools.
+- **Official binary & ToS-compliant**: Executes the official `agy` CLI directly (`agy -p --mode <plan|accept-edits> --sandbox`) using your existing Antigravity CLI login — no OAuth token extraction or unofficial endpoints.
+- **One general-purpose tool, any role**: Pass `role` (`reviewer`, `planner`, `auditor`, `coder`, or custom single-line role) instead of proliferating separate plugins per workflow.
+- **Windows & cross-platform safe**: Passes prompts over `stdin` (capped at `200,000` chars) to avoid `WinError 206`, requires absolute `.exe` paths on Windows (rejects `.cmd`/`.bat`/relative `PATH` entries), sets `CREATE_NO_WINDOW`, and kills process trees on timeout or async cancellation.
 
-## Tools & Parameters
+## Requirements
 
-| Tool | Purpose |
-| --- | --- |
-| `agy_run` | Run a bounded, sandboxed task (`plan` or `accept-edits`) with optional `role`, `model`, `effort` (`none\|low\|medium\|high\|xhigh\|max`), `timeout_seconds` (`30..1800`, default `300`), `conversation_id`, or `continue_last` (boolean). |
-| `agy_status` | Verify `agy.exe` resolution, version, and Antigravity plugins. |
+- Hermes Agent (plugin `manifest_version: 2`, `api_version: 1`)
+- Official Google Antigravity CLI (`agy` / `agy.exe`) installed and authenticated
 
-### `agy_run` JSON Output
+## Installation
+
+Install directly from GitHub via Hermes CLI:
+
+```bash
+hermes plugins install https://github.com/RaphaelVSouza/antigravity-bridge
+hermes plugins enable antigravity-bridge
+```
+
+Or clone locally on Windows and mirror runtime files cleanly (excluding `.git`, `tests/`, and `scripts/`):
+
+```powershell
+git clone https://github.com/RaphaelVSouza/antigravity-bridge.git
+cd antigravity-bridge
+.\scripts\sync-local.ps1
+hermes plugins enable antigravity-bridge
+```
+
+Restart or open a new Hermes session for registered tools to become active.
+
+## Tools
+
+### `agy_run`
+
+Run a bounded, sandboxed task via `agy -p --mode <plan|accept-edits> --sandbox --print-timeout <N>s`.
+
+| Parameter | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `prompt` | `string` | Yes | — | Task instructions, review target, or question (`<= 200,000` chars total with role prefix). |
+| `workdir` | `string` | Yes | — | Absolute path to an existing directory (must fall inside `allowed_roots` if configured). |
+| `mode` | `string` | No | `"plan"` | `"plan"` (read-only) or `"accept-edits"`. |
+| `role` | `string` | No | `""` | Built-in presets (`reviewer`, `pr-reviewer`, `planner`, `auditor`) or custom single-line role (`[A-Za-z0-9 _-]`, max 64 chars). |
+| `model` | `string` | No | `default_model` | Optional `--model` ID or display name. |
+| `effort` | `string` | No | `default_effort` | Reasoning effort: `none`, `low`, `medium`, `high`, `xhigh`, or `max`. |
+| `timeout_seconds` | `integer` | No | `300` | `--print-timeout` in seconds, clamped to `30..1800`. |
+| `conversation_id` | `string` | No | `""` | Resume `--conversation <id>` (mutually exclusive with `continue_last`). |
+| `continue_last` | `boolean` | No | `false` | Pass `--continue` to resume the most recent conversation. |
+
+#### JSON Output
+
+Success / process completion:
 
 ```json
 {
@@ -33,7 +71,22 @@ A general-purpose Hermes Agent plugin that bridges Hermes to the official Google
 }
 ```
 
-Errors before execution return `{"ok": false, "error": "..."}`. Output `stdout`/`stderr` are truncated at `65,536` chars (`"truncated": true`).
+- Validation or pre-execution failures return `{"ok": false, "error": "..."}`.
+- `stdout` and `stderr` are each truncated at `65,536` chars (`"truncated": true`).
+
+### `agy_status`
+
+Checks `agy` executable resolution, runs `--version` and `plugin list` concurrently, and returns:
+
+```json
+{
+  "ok": true,
+  "executable": "C:\\Users\\...\\agy.exe",
+  "version": "1.5.29",
+  "plugins_ok": true,
+  "plugins": "..."
+}
+```
 
 ## Configuration (`plugin.yaml`)
 
@@ -45,15 +98,33 @@ Errors before execution return `{"ok": false, "error": "..."}`. Output `stdout`/
 | `default_effort` | `str` | `""` | Optional default `--effort` (`none\|low\|medium\|high\|xhigh\|max`). |
 | `allowed_roots` | `str` | `""` | Optional `;`/`,`-separated root directories allowed for `workdir` (empty = any existing absolute dir). |
 
-## Local Development & Sync (Windows)
+Example Hermes `config.yaml` plugin section:
 
-Run unit tests:
+```yaml
+plugins:
+  entries:
+    antigravity-bridge:
+      enabled: true
+      config:
+        executable: "agy"
+        default_timeout_seconds: 300
+        allowed_roots: "E:\\Projects;D:\\Work"
+```
+
+## Security & Guardrails
+
+- **Executable pinning on Windows**: Rejects `.cmd`, `.bat`, relative paths, and relative `PATH` entries; resolves `.exe` only.
+- **Workdir canonicalization**: Resolves symlinks via `Path.resolve()` and optionally restricts `workdir` to `allowed_roots`.
+- **CLI argument hygiene**: Rejects leading `-`, nulls, and newlines on `model`, `conversation_id`, and `role`.
+- **Subprocess cleanup**: Uses `asyncio.create_subprocess_exec` (`shell=False`) and terminates the process tree on timeout or async task cancellation.
+
+## Local Development & Testing
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-Sync clean runtime files to Hermes `shared\plugins\antigravity-bridge`, validate, and propagate to profiles:
+Sync runtime files to Hermes `shared\plugins\antigravity-bridge`, run `hermes plugins validate`, and propagate across profiles:
 
 ```powershell
 .\scripts\sync-local.ps1
@@ -61,4 +132,4 @@ Sync clean runtime files to Hermes `shared\plugins\antigravity-bridge`, validate
 
 ## License
 
-MIT
+[MIT](LICENSE)
