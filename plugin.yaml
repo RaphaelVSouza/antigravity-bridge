@@ -1,0 +1,34 @@
+name: antigravity-bridge
+version: 0.1.0
+manifest_version: 2
+api_version: 1
+description: >-
+  General-purpose bridge to run the official Antigravity CLI (agy.exe) as a
+  role-guided, sandboxed sub-agent alongside advanced-delegation.
+author: Raphael Vieira
+license: MIT
+platforms: [windows, linux, macos]
+provides_tools:
+  - agy_run
+  - agy_status
+config_schema:
+  executable:
+    type: str
+    default: "agy"
+    description: "Path or binary name for official Antigravity CLI (agy.exe on Windows)"
+  default_timeout_seconds:
+    type: int
+    default: 300
+    description: "Default --print-timeout in seconds (bounded 30..1800)"
+  default_model:
+    type: str
+    default: ""
+    description: "Optional default --model display string or ID"
+  default_effort:
+    type: str
+    default: ""
+    description: "Optional default --effort (none|low|medium|high|xhigh|max)"
+  allowed_roots:
+    type: str
+    default: ""
+    description: "Optional semicolon/comma-separated root directories allowed for workdir"
