@@ -19,8 +19,14 @@ Pass `workdir` (absolute path, within `allowed_roots` if configured), `mode` (`"
 - **PR / Code Reviewer**: `mode="plan"`, `role="reviewer"` (uses Antigravity's `pr-review` skill contract with `path:line` grounding and `[CRITICAL]`/`[WARNING]`/`[NIT]` severity).
 - **Planner / Architect**: `mode="plan"`, `role="planner"`.
 - **Security / Reliability Auditor**: `mode="plan"`, `role="auditor"`.
-- **Bounded Coder / Refactorer**: `mode="accept-edits"`, `role="coder"` (prefer isolated branches or worktrees).
+- **Bounded Coder / Refactorer**: `mode="accept-edits"`, `role="coder"` (isolate parallel edits with the `git-worktree-isolation` skill or dedicated branches).
 - **Multi-turn Continuation**: Pass `continue_last=true` or `conversation_id="<id>"` (mutually exclusive).
+
+## Guardrails
+
+1. Never pass `continue_last=true` to `agy_run` inside parallel subagents; always run stateless calls (`continue_last=false`) with self-contained scope in `prompt`.
+2. Never run `agy_run(mode="accept-edits")` and file-writing `delegate_task` concurrently in the same `workdir`; use the `git-worktree-isolation` skill.
+3. Slice broad `agy_run` scopes by module or diff; on `"truncated": true` (`65,536`-char cap), rerun on smaller slices.
 
 ## Diagnostics
 

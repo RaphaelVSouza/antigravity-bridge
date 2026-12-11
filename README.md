@@ -98,16 +98,19 @@ Checks `agy` executable resolution, runs `--version` and `plugin list` concurren
 | `default_effort` | `str` | `""` | Optional default `--effort` (`none\|low\|medium\|high\|xhigh\|max`). |
 | `allowed_roots` | `str` | `""` | Optional `;`/`,`-separated root directories allowed for `workdir` (empty = any existing absolute dir). |
 
-Example Hermes `config.yaml` plugin section:
+Example Hermes `config.yaml` plugin section (`ctx.get_config` reads `settings`, with legacy `config` fallback):
 
 ```yaml
 plugins:
+  enabled:
+    - antigravity-bridge
   entries:
     antigravity-bridge:
-      enabled: true
-      config:
+      settings:
         executable: "agy"
         default_timeout_seconds: 300
+        default_model: "Gemini 3.1 Pro"
+        default_effort: "high"
         allowed_roots: "E:\\Projects;D:\\Work"
 ```
 
