@@ -224,6 +224,22 @@ async def _run_async(
         }
 
     duration_ms = int((time.monotonic() - start) * 1000)
+    # Extract the final answer before truncation; intermediate events are not user output.
+    if "--input-format" in argv and not timed_out:
+        result = {}
+        for line in reversed(raw_out.split("\n")):
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict) and event.get("event") == "result":
+                event_result = event.get("result")
+                result = event_result if isinstance(event_result, dict) else {}
+                break
+        raw_out = str(result.get("response") or "")
+        if result.get("status") != "SUCCESS" or not raw_out.strip():
+            exit_code = exit_code or 1
+            raw_err = raw_err or str(result.get("error") or "Missing Antigravity response")
     stdout, out_trunc = _truncate(raw_out)
     stderr, err_trunc = _truncate(raw_err)
     return {
@@ -248,7 +264,9 @@ def _build_agy_argv(
 ) -> list[str]:
     argv = [
         exe,
-        "-p",
+        "-p=",
+        "--input-format", "stream-json",
+        "--output-format", "stream-json",
         "--mode",
         mode,
         "--sandbox",
@@ -257,7 +275,8 @@ def _build_agy_argv(
     ]
     if model:
         argv.extend(["--model", model])
-    if effort and effort in VALID_EFFORTS:
+    # Models with embedded tier suffixes like "Gemini 4 Hydrogen (Medium)" reject --effort.
+    if effort and effort in VALID_EFFORTS and not model.endswith(")"):
         argv.extend(["--effort", effort])
     if conversation_id:
         argv.extend(["--conversation", conversation_id])
@@ -345,7 +364,8 @@ def make_handlers(config: dict[str, Any] | None = None) -> dict[str, Any]:
                 conversation_id=conversation_id,
                 continue_last=raw_continue,
             )
-            res = await _run_async(argv, resolved_workdir, full_prompt, timeout_s + 15)
+            payload = json.dumps({"event": "user", "message": {"content": full_prompt}}) + "\n"
+            res = await _run_async(argv, resolved_workdir, payload, timeout_s + 15)
             res["mode"] = mode
             res["workdir"] = resolved_workdir
             if role:

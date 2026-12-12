@@ -141,7 +141,11 @@ class AntigravityBridgeTests(unittest.TestCase):
         self.mod.register(ctx)
         handler = ctx.tools["agy_run"]["handler"]
 
-        fake_proc = _make_async_proc(returncode=0, stdout=b"VERDICT: APPROVE")
+        stream_out = (
+            json.dumps({"event": "progress", "message": "thinking"}) + "\n"
+            + json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "VERDICT: APPROVE"}}) + "\n"
+        ).encode("utf-8")
+        fake_proc = _make_async_proc(returncode=0, stdout=stream_out)
         with tempfile.TemporaryDirectory() as tmpdir, \
              patch.object(self.tools_mod, "resolve_agy_executable", return_value="C:/bin/agy.exe"), \
              patch.object(self.tools_mod.asyncio, "create_subprocess_exec", AsyncMock(return_value=fake_proc)) as mock_exec:
@@ -152,15 +156,34 @@ class AntigravityBridgeTests(unittest.TestCase):
             }))
             data = json.loads(raw)
             self.assertTrue(data["ok"])
+            self.assertEqual(data["stdout"], "VERDICT: APPROVE")
             self.assertEqual(data["mode"], "plan")
             self.assertEqual(data["role"], "reviewer")
             argv = mock_exec.call_args[0]
-            self.assertEqual(argv[:7], ("C:/bin/agy.exe", "-p", "--mode", "plan", "--sandbox", "--print-timeout", "120s"))
+            self.assertEqual(
+                argv[:11],
+                (
+                    "C:/bin/agy.exe",
+                    "-p=",
+                    "--input-format",
+                    "stream-json",
+                    "--output-format",
+                    "stream-json",
+                    "--mode",
+                    "plan",
+                    "--sandbox",
+                    "--print-timeout",
+                    "120s",
+                ),
+            )
             self.assertIn("Gemini 3.1 Pro", argv)
             self.assertIn("medium", argv)
             stdin_sent = fake_proc.communicate.call_args[0][0].decode("utf-8")
-            self.assertIn("pr-review", stdin_sent)
-            self.assertIn("Review HEAD~1", stdin_sent)
+            self.assertTrue(stdin_sent.endswith("\n"))
+            payload = json.loads(stdin_sent)
+            self.assertEqual(payload["event"], "user")
+            self.assertIn("pr-review", payload["message"]["content"])
+            self.assertIn("Review HEAD~1", payload["message"]["content"])
 
     def test_agy_run_validation_guards_and_errors(self):
         with tempfile.TemporaryDirectory() as root_dir, tempfile.TemporaryDirectory() as outside_dir:
@@ -213,7 +236,8 @@ class AntigravityBridgeTests(unittest.TestCase):
         handler = ctx.tools["agy_run"]["handler"]
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            edit_proc = _make_async_proc(returncode=0, stdout=b"edited")
+            edit_out = (json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "edited"}}) + "\n").encode("utf-8")
+            edit_proc = _make_async_proc(returncode=0, stdout=edit_out)
             with patch.object(self.tools_mod, "resolve_agy_executable", return_value="C:/bin/agy.exe"), \
                  patch.object(self.tools_mod.asyncio, "create_subprocess_exec", AsyncMock(return_value=edit_proc)) as mock_exec:
                 res_edit = json.loads(asyncio.run(handler({
@@ -224,6 +248,7 @@ class AntigravityBridgeTests(unittest.TestCase):
                     "conversation_id": "conv-123",
                 })))
                 self.assertTrue(res_edit["ok"])
+                self.assertEqual(res_edit["stdout"], "edited")
                 self.assertEqual(res_edit["mode"], "accept-edits")
                 argv = mock_exec.call_args[0]
                 self.assertIn("accept-edits", argv)
@@ -246,6 +271,76 @@ class AntigravityBridgeTests(unittest.TestCase):
                 self.assertFalse(res_to["ok"])
                 self.assertTrue(res_to["timed_out"])
                 mock_kill.assert_awaited_once()
+
+    def test_agy_run_stream_json_edge_cases(self):
+        ctx = FakeCtx()
+        self.mod.register(ctx)
+        handler = ctx.tools["agy_run"]["handler"]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Last result event wins; non-JSON lines ignored; multiline prompt with literal --mode preserved
+            mixed_out = (
+                "non-json log line\n"
+                + json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "first"}}) + "\n"
+                + json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "OK73"}}) + "\n"
+            ).encode("utf-8")
+            ok_proc = _make_async_proc(returncode=0, stdout=mixed_out)
+            with patch.object(self.tools_mod, "resolve_agy_executable", return_value="C:/bin/agy.exe"), \
+                 patch.object(self.tools_mod.asyncio, "create_subprocess_exec", AsyncMock(return_value=ok_proc)):
+                res = json.loads(asyncio.run(handler({
+                    "prompt": "line1\n--mode accept-edits\nline3",
+                    "workdir": tmpdir,
+                })))
+                self.assertTrue(res["ok"])
+                self.assertEqual(res["stdout"], "OK73")
+                payload = json.loads(ok_proc.communicate.call_args[0][0].decode("utf-8"))
+                self.assertEqual(payload["message"]["content"], "line1\n--mode accept-edits\nline3")
+
+            # Non-SUCCESS result treated as failure with error detail
+            err_out = (json.dumps({"event": "result", "result": {"status": "ERROR", "error": "quota exceeded"}}) + "\n").encode("utf-8")
+            err_proc = _make_async_proc(returncode=0, stdout=err_out)
+            with patch.object(self.tools_mod, "resolve_agy_executable", return_value="C:/bin/agy.exe"), \
+                 patch.object(self.tools_mod.asyncio, "create_subprocess_exec", AsyncMock(return_value=err_proc)):
+                res_err = json.loads(asyncio.run(handler({"prompt": "hi", "workdir": tmpdir})))
+                self.assertFalse(res_err["ok"])
+                self.assertEqual(res_err["exit_code"], 1)
+                self.assertEqual(res_err["stderr"], "quota exceeded")
+
+            # Empty/whitespace response treated as failure with fallback stderr
+            empty_out = (json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "   "}}) + "\n").encode("utf-8")
+            empty_proc = _make_async_proc(returncode=0, stdout=empty_out)
+            with patch.object(self.tools_mod, "resolve_agy_executable", return_value="C:/bin/agy.exe"), \
+                 patch.object(self.tools_mod.asyncio, "create_subprocess_exec", AsyncMock(return_value=empty_proc)):
+                res_empty = json.loads(asyncio.run(handler({"prompt": "hi", "workdir": tmpdir})))
+                self.assertFalse(res_empty["ok"])
+                self.assertEqual(res_empty["exit_code"], 1)
+                self.assertEqual(res_empty["stderr"], "Missing Antigravity response")
+
+            # Malformed non-dict result field handled cleanly without AttributeError
+            bad_shape = (json.dumps({"event": "result", "result": "unexpected"}) + "\n").encode("utf-8")
+            bad_proc = _make_async_proc(returncode=0, stdout=bad_shape)
+            with patch.object(self.tools_mod, "resolve_agy_executable", return_value="C:/bin/agy.exe"), \
+                 patch.object(self.tools_mod.asyncio, "create_subprocess_exec", AsyncMock(return_value=bad_proc)):
+                res_bad = json.loads(asyncio.run(handler({"prompt": "hi", "workdir": tmpdir})))
+                self.assertFalse(res_bad["ok"])
+                self.assertEqual(res_bad["exit_code"], 1)
+                self.assertEqual(res_bad["stderr"], "Missing Antigravity response")
+
+            # Tier-suffixed model suppresses --effort
+            tier_proc = _make_async_proc(
+                returncode=0,
+                stdout=(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "ok"}}) + "\n").encode("utf-8"),
+            )
+            with patch.object(self.tools_mod, "resolve_agy_executable", return_value="C:/bin/agy.exe"), \
+                 patch.object(self.tools_mod.asyncio, "create_subprocess_exec", AsyncMock(return_value=tier_proc)) as mock_exec:
+                res_tier = json.loads(asyncio.run(handler({
+                    "prompt": "hi",
+                    "workdir": tmpdir,
+                    "model": "Gemini 4 Hydrogen (Medium)",
+                    "effort": "high",
+                })))
+                self.assertTrue(res_tier["ok"])
+                self.assertNotIn("--effort", mock_exec.call_args[0])
 
     def test_agy_status_success_and_missing_exe(self):
         ctx = FakeCtx()

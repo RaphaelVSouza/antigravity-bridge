@@ -5,7 +5,7 @@ A general-purpose [Hermes Agent](https://github.com/NousResearch/hermes-agent) p
 ## Why `antigravity-bridge`?
 
 - **Coexists with `advanced-delegation`**: Keeps Hermes's native `delegate_task` backend intact while adding `agy_run` and `agy_status` as dedicated tools.
-- **Official binary & ToS-compliant**: Executes the official `agy` CLI directly (`agy -p --mode <plan|accept-edits> --sandbox`) using your existing Antigravity CLI login — no OAuth token extraction or unofficial endpoints.
+- **Official binary & ToS-compliant**: Executes the official `agy` CLI directly (`agy -p= --input-format stream-json --output-format stream-json --mode <plan|accept-edits> --sandbox`) using your existing Antigravity CLI login — no OAuth token extraction or unofficial endpoints.
 - **One general-purpose tool, any role**: Pass `role` (`reviewer`, `planner`, `auditor`, `coder`, or custom single-line role) instead of proliferating separate plugins per workflow.
 - **Windows & cross-platform safe**: Passes prompts over `stdin` (capped at `200,000` chars) to avoid `WinError 206`, requires absolute `.exe` paths on Windows (rejects `.cmd`/`.bat`/relative `PATH` entries), sets `CREATE_NO_WINDOW`, and kills process trees on timeout or async cancellation.
 
@@ -38,7 +38,7 @@ Restart or open a new Hermes session for registered tools to become active.
 
 ### `agy_run`
 
-Run a bounded, sandboxed task via `agy -p --mode <plan|accept-edits> --sandbox --print-timeout <N>s`.
+Run a bounded, sandboxed task via `agy -p= --input-format stream-json --output-format stream-json --mode <plan|accept-edits> --sandbox --print-timeout <N>s`.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
