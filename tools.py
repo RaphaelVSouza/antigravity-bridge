@@ -27,6 +27,33 @@ VALID_EFFORTS = frozenset(_SCHEMA_EFFORTS)
 _SAFE_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._:/()+@-]{0,127}$")
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _SAFE_ROLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$")
+_EMBEDDED_TIER_RE = re.compile(r"-(?:none|low|medium|high|xhigh|max)$", re.IGNORECASE)
+
+
+def _has_embedded_effort_tier(model: str | None) -> bool:
+    m = str(model or "").strip()
+    if not m:
+        return False
+    return m.endswith(")") or bool(_EMBEDDED_TIER_RE.search(m))
+
+
+def _parse_agy_models_output(raw_stdout: str) -> list[dict[str, str]]:
+    """Parse tab-separated `agy models` lines into [{id, label}]."""
+    rows: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for line in (raw_stdout or "").splitlines():
+        if "\t" not in line:
+            continue
+        model_id, label = line.split("\t", 1)
+        model_id = model_id.strip()
+        label = label.strip()
+        if not model_id or model_id in seen:
+            continue
+        if model_id.startswith("-") or not _SAFE_MODEL_RE.match(model_id):
+            continue
+        seen.add(model_id)
+        rows.append({"id": model_id, "label": label or model_id})
+    return rows
 
 ROLE_PREFIXES = {
     "reviewer": (
@@ -275,8 +302,8 @@ def _build_agy_argv(
     ]
     if model:
         argv.extend(["--model", model])
-    # Models with embedded tier suffixes like "Gemini 4 Hydrogen (Medium)" reject --effort.
-    if effort and effort in VALID_EFFORTS and not model.endswith(")"):
+    # Models with embedded tier suffixes (display "(Medium)" or canonical "-medium") reject --effort.
+    if effort and effort in VALID_EFFORTS and not _has_embedded_effort_tier(model):
         argv.extend(["--effort", effort])
     if conversation_id:
         argv.extend(["--conversation", conversation_id])
@@ -384,9 +411,10 @@ def make_handlers(config: dict[str, Any] | None = None) -> dict[str, Any]:
                     "error": f"Antigravity CLI executable not found: {configured_exe!r}",
                 })
 
-            ver_res, plugins_res = await asyncio.gather(
+            ver_res, plugins_res, models_res = await asyncio.gather(
                 _run_async([exe, "--version"], None, None, 15),
                 _run_async([exe, "plugin", "list"], None, None, 15),
+                _run_async([exe, "models"], None, None, 15),
             )
             return json.dumps({
                 "ok": ver_res["ok"],
@@ -394,6 +422,8 @@ def make_handlers(config: dict[str, Any] | None = None) -> dict[str, Any]:
                 "version": ver_res["stdout"].strip() or ver_res["stderr"].strip(),
                 "plugins_ok": plugins_res["ok"],
                 "plugins": plugins_res["stdout"].strip() or plugins_res["stderr"].strip(),
+                "models_ok": models_res["ok"],
+                "models": _parse_agy_models_output(models_res["stdout"]) if models_res["ok"] else [],
             })
         except Exception as exc:
             return json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"})

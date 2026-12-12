@@ -326,21 +326,22 @@ class AntigravityBridgeTests(unittest.TestCase):
                 self.assertEqual(res_bad["exit_code"], 1)
                 self.assertEqual(res_bad["stderr"], "Missing Antigravity response")
 
-            # Tier-suffixed model suppresses --effort
-            tier_proc = _make_async_proc(
-                returncode=0,
-                stdout=(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "ok"}}) + "\n").encode("utf-8"),
-            )
-            with patch.object(self.tools_mod, "resolve_agy_executable", return_value="C:/bin/agy.exe"), \
-                 patch.object(self.tools_mod.asyncio, "create_subprocess_exec", AsyncMock(return_value=tier_proc)) as mock_exec:
-                res_tier = json.loads(asyncio.run(handler({
-                    "prompt": "hi",
-                    "workdir": tmpdir,
-                    "model": "Gemini 4 Hydrogen (Medium)",
-                    "effort": "high",
-                })))
-                self.assertTrue(res_tier["ok"])
-                self.assertNotIn("--effort", mock_exec.call_args[0])
+            # Tier-suffixed models (display or canonical ID) suppress --effort
+            for tier_model in ("Gemini 4 Hydrogen (Medium)", "gemini-4-neon-high"):
+                tier_proc = _make_async_proc(
+                    returncode=0,
+                    stdout=(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "ok"}}) + "\n").encode("utf-8"),
+                )
+                with patch.object(self.tools_mod, "resolve_agy_executable", return_value="C:/bin/agy.exe"), \
+                     patch.object(self.tools_mod.asyncio, "create_subprocess_exec", AsyncMock(return_value=tier_proc)) as mock_exec:
+                    res_tier = json.loads(asyncio.run(handler({
+                        "prompt": "hi",
+                        "workdir": tmpdir,
+                        "model": tier_model,
+                        "effort": "high",
+                    })))
+                    self.assertTrue(res_tier["ok"])
+                    self.assertNotIn("--effort", mock_exec.call_args[0])
 
     def test_agy_status_success_and_missing_exe(self):
         ctx = FakeCtx()
@@ -352,15 +353,27 @@ class AntigravityBridgeTests(unittest.TestCase):
             self.assertFalse(res["ok"])
             self.assertIsNone(res["executable"])
 
-        ver_proc = _make_async_proc(returncode=0, stdout=b"1.5.29\n")
+        ver_proc = _make_async_proc(returncode=0, stdout=b"1.5.30\n")
         plug_proc = _make_async_proc(returncode=0, stdout=b"pr-reviewer (enabled)\n")
+        models_proc = _make_async_proc(
+            returncode=0,
+            stdout=b"Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\nclaude-sonnet-5-5-medium\tClaude Sonnet 5.5 (Medium)\n",
+        )
         with patch.object(self.tools_mod, "resolve_agy_executable", return_value="C:/bin/agy.exe"), \
-             patch.object(self.tools_mod.asyncio, "create_subprocess_exec", AsyncMock(side_effect=[ver_proc, plug_proc])):
+             patch.object(self.tools_mod.asyncio, "create_subprocess_exec", AsyncMock(side_effect=[ver_proc, plug_proc, models_proc])):
             res_ok = json.loads(asyncio.run(handler({})))
             self.assertTrue(res_ok["ok"])
-            self.assertEqual(res_ok["version"], "1.5.29")
+            self.assertEqual(res_ok["version"], "1.5.30")
             self.assertTrue(res_ok["plugins_ok"])
             self.assertIn("pr-reviewer", res_ok["plugins"])
+            self.assertTrue(res_ok["models_ok"])
+            self.assertEqual(
+                res_ok["models"],
+                [
+                    {"id": "gemini-4-neon-high", "label": "Gemini 4 Neon (High)"},
+                    {"id": "claude-sonnet-5-5-medium", "label": "Claude Sonnet 5.5 (Medium)"},
+                ],
+            )
 
 
 if __name__ == "__main__":
