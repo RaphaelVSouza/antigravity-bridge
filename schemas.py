@@ -36,12 +36,21 @@ AGY_RUN_SCHEMA = {
             },
             "model": {
                 "type": "string",
-                "description": "Optional Antigravity --model ID or display name.",
+                "description": (
+                    "Optional Antigravity --model canonical ID or display name "
+                    "(e.g. 'gemini-4-hydrogen-medium', 'gemini-4-neon-medium', "
+                    "'gemini-4-neon-high', 'gemini-4-carbon-high'). "
+                    "Call agy_status to inspect live models."
+                ),
             },
             "effort": {
                 "type": "string",
                 "enum": VALID_EFFORTS,
-                "description": "Optional reasoning effort level.",
+                "description": (
+                    "Optional reasoning effort level for unsuffixed models. "
+                    "Ignored when model already encodes a tier suffix "
+                    "(-low, -medium, -high, -xhigh, or display '(High)')."
+                ),
             },
             "timeout_seconds": {
                 "type": "integer",
@@ -66,7 +75,8 @@ AGY_RUN_SCHEMA = {
 AGY_STATUS_SCHEMA = {
     "name": "agy_status",
     "description": (
-        "Check official Antigravity CLI (agy.exe) availability, version, and installed plugins."
+        "Check official Antigravity CLI (agy.exe) availability, version, "
+        "installed plugins, and live available models (agy models)."
     ),
     "parameters": {
         "type": "object",

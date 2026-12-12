@@ -10,7 +10,23 @@ Use `agy_run` and `agy_status` when you want to delegate a specialized or bounde
 ## Orchestration Boundary
 
 - **Standard Hermes subagents**: Use `delegate_task` (`advanced-delegation`) for normal Hermes-native parallel research and subagent delegation.
-- **Official Antigravity CLI (`agy.exe`)**: Use `agy_run` when you want Gemini-family execution via the official CLI binary (ToS-compliant, sandboxed).
+- **Official Antigravity CLI (`agy.exe`)**: Use `agy_run` when you want execution through Antigravity's official CLI harness and catalog (Gemini 4 + Claude 5.5 on Antigravity quota, ToS-compliant, sandboxed).
+
+## Model & Effort Selection
+
+Pick effort via the model's tier suffix (`-low`, `-medium`, `-high`, `-xhigh`) and omit `effort`; the bridge auto-suppresses `--effort` on tier-suffixed IDs. Only pass `effort` for unsuffixed IDs (e.g., `gemini-pro-orchestrator-*`).
+
+| Task / Role | Recommended `model` | Notes |
+| :--- | :--- | :--- |
+| Routine scans, summaries, small edits (`role="coder"`) | `gemini-4-hydrogen-low` or `gemini-4-hydrogen-medium` | Fast everyday workhorse; lowest quota |
+| Standard coding, bounded refactors (`role="coder"`) | `gemini-4-neon-medium` | Best speed/quality knee; avoids `low` accuracy drop |
+| PR / code review, complex diffs (`role="reviewer"`) | `gemini-4-neon-high` | Strongest balanced default for code review |
+| Deep architecture, security audit, hard refactors (`role="planner"`, `role="auditor"`) | `gemini-4-carbon-high` | Strongest long-horizon reasoning & secure patching |
+| Escalation only (when `carbon-high` / `neon-high` stalls) | `gemini-4-neon-xhigh` | Max ceiling, but slow and heavy on quota |
+| Antigravity Claude pool (optional) | `claude-sonnet-5-5-medium` or `claude-opus-5-5-low` | Separate quota pool inside Antigravity |
+
+- Avoid `gemini-4-neon-low` (`gemini-4-hydrogen-high` is stronger and cheaper) and avoid `claude-opus-5-5-high` (heavy quota drain).
+- Never guess retired names (`gemini-3.1-pro`, `flash-lite`); call `agy_status` to inspect live `models` from `agy models`.
 
 ## Role Patterns with `agy_run`
 
@@ -30,4 +46,4 @@ Pass `workdir` (absolute path, within `allowed_roots` if configured), `mode` (`"
 
 ## Diagnostics
 
-- Call `agy_status` to verify `agy.exe` path resolution, CLI version, and installed Antigravity plugins.
+- Call `agy_status` to verify `agy.exe` path resolution, CLI version, installed Antigravity plugins, and live available `models` (`agy models`).
