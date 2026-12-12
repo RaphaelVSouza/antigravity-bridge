@@ -50,7 +50,15 @@ if (-not $SkipValidate) {
 if (-not $SkipProfileSync) {
     $SyncScript = Join-Path $HermesHome "scripts\sync-profiles.py"
     if (Test-Path $SyncScript) {
-        $PythonCmd = (Get-Command python -ErrorAction Stop).Source
+        # Python com PyYAML explicito: Get-Command python resolve para o Python/venv do Hermes, sem yaml.
+        $PythonCmd = "C:\Users\raphael\AppData\Local\Python\bin\python.exe"
+        if (-not (Test-Path $PythonCmd)) {
+            throw "Python com PyYAML nao encontrado: $PythonCmd"
+        }
+        & $PythonCmd -c "import yaml" 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            throw "PyYAML ausente em $PythonCmd"
+        }
         & $PythonCmd $SyncScript
         if ($LASTEXITCODE -ne 0) {
             throw "sync-profiles.py failed with exit code $LASTEXITCODE"
